@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Money Manager" />
+<meta name="theme-color" content="#161618" />
+<title>Money Manager</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.9/dist/cdn.min.js"></script>
+<style>
+  html, body { height: 100%; background: #0b0b0d; }
+  [x-cloak] { display: none !important; }
+  .safe-pb { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+  .safe-pt { padding-top: env(safe-area-inset-top); }
+  input, select { color-scheme: dark; }
+</style>
+</head>
+<body class="bg-[#0b0b0d] text-[#f2f2f2]">
+<div x-data="app()" x-cloak class="mx-auto flex min-h-full w-full max-w-[430px] flex-col bg-[#161618]">
+
+  <header class="safe-pt px-4 pb-2 pt-3">
+    <template x-if="tab==='bills'">
+      <div>
+        <div class="flex items-center justify-between text-sm">
+          <span class="opacity-70">⌕</span>
+          <h1 class="text-base font-semibold">帳單</h1>
+          <span class="text-xs opacity-60">PWA</span>
+        </div>
+        <div class="mt-3 flex items-center justify-between text-sm">
+          <button @click="shift(-1)" class="px-2 opacity-70">‹</button>
+          <span class="font-medium" x-text="cursor.y+'年'+cursor.m+'月'"></span>
+          <button @click="shift(1)" class="px-2 opacity-70">›</button>
+        </div>
+        <div class="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-black/30 p-1 text-xs">
+          <template x-for="v in [['list','帳單'],['day','日'],['month','月'],['summary','摘要']]" :key="v[0]">
+            <button @click="billView=v[0]" :class="billView===v[0]?'bg-[#ff5a4f] text-white':'text-white/60'" class="rounded-lg py-1.5" x-text="v[1]"></button>
+          </template>
+        </div>
+        <div class="mt-3 flex justify-between text-sm">
+          <div><div class="text-white/40 text-xs">收入</div><div class="text-[#4da3ff]" x-text="money(incSum)"></div></div>
+          <div class="text-right"><div class="text-white/40 text-xs">支出</div><div class="text-[#ff8d86]" x-text="money(expSum)"></div></div>
+        </div>
+      </div>
+    </template>
+    <template x-if="tab==='stats'">
+      <div>
+        <div class="flex items-center justify-between">
+          <div class="grid grid-cols-3 gap-1 rounded-xl bg-black/30 p-1 text-xs">
+            <template x-for="v in [['pie','統計'],['budget','預算'],['content','內容']]" :key="v[0]">
+              <button @click="statView=v[0]" :class="statView===v[0]?'bg-[#ff5a4f] text-white':'text-white/60'" class="rounded-lg px-3 py-1.5" x-text="v[1]"></button>
+            </template>
+          </div>
+          <span class="text-xs opacity-50">按月</span>
+        </div>
+        <div class="mt-3 flex items-center justify-between text-sm">
+          <button @click="shift(-1)" class="px-2 opacity-70">‹</button>
+          <span class="font-medium" x-text="cursor.y+'年'+cursor.m+'月'"></span>
+          <button @click="shift(1)" class="px-2 opacity-70">›</button>
+        </div>
+        <div class="mt-2 flex border-b border-white/10 text-sm">
+          <button @click="flow='income'" :class="flow==='income'?'border-b-2 border-[#ff5a4f] text-white':'text-white/40'" class="flex-1 py-2">收入</button>
+          <button @click="flow='expense'" :class="flow==='expense'?'border-b-2 border-[#ff5a4f] text-white':'text-white/40'" class="flex-1 py-2 text-right" x-text="'支出 '+money(expSum)"></button>
+        </div>
+      </div>
+    </template>
+    <template x-if="tab==='assets'">
+      <div class="flex items-center justify-between py-1">
+        <span class="w-10"></span>
+        <h1 class="text-base font-semibold">資產</h1>
+        <button @click="addCard()" class="w-10 text-right text-lg" aria-label="新增信用卡">＋</button>
+      </div>
+    </template>
+    <template x-if="tab==='more'">
+      <div class="flex items-center justify-between py-1">
+        <span class="w-16"></span>
+        <h1 class="text-base font-semibold">設定</h1>
+        <span class="text-xs opacity-50">離線</span>
+      </div>
+    </template>
+  </header>
+
+  <main class="flex-1 overflow-y-auto px-3 safe-pb">
+    <template x-if="tab==='bills' && billView==='list'">
+      <div>
+        <template x-for="g in grouped()" :key="g.date">
+          <div class="mt-3">
+            <div class="flex justify-between text-xs text-white/40">
+              <span x-text="g.date"></span>
+              <span x-text="money(-g.exp)"></span>
+            </div>
+            <template x-for="t in g.items" :key="t.id">
+              <div class="flex items-center justify-between border-b border-white/5 py-2 text-sm">
+                <div>
+                  <div x-text="(cat(t.categoryId)?.icon||'')+' '+(t.title)"></div>
+                  <div class="text-[11px] text-white/35" x-text="acc(t.accountId)?.name"></div>
+                </div>
+                <div :class="t.type==='income'||t.type==='repay'?'text-[#4da3ff]':'text-[#ff8d86]'" x-text="(t.type==='repay'?'-':'')+money(t.hkd)"></div>
+              </div>
+            </template>
+          </div>
+        </template>
+        <p x-show="monthTx().length===0" class="py-8 text-center text-sm text-white/40">本月沒有記錄</p>
+      </div>
+    </template>
+
+    <template x-if="tab==='bills' && billView==='day'">
+      <div>
+        <div class="grid grid-cols-7 gap-1 text-center text-[11px] text-white/40">
+          <template x-for="d in ['日','一','二','三','四','五','六']"><div x-text="d"></div></template>
+        </div>
+        <div class="mt-1 grid grid-cols-7 gap-1 text-center text-xs">
+          <template x-for="cell in calendar()" :key="cell.key">
+            <button @click="cell.date && (picked=cell.date)" :class="picked===cell.date?'bg-[#ff5a4f] text-white':'bg-white/5'" class="aspect-square rounded-lg">
+              <div x-text="cell.d"></div>
+              <div class="text-[9px] text-[#ff8d86]" x-text="cell.exp?Math.round(cell.exp):''"></div>
+            </button>
+          </template>
+        </div>
+        <div class="mt-3 text-sm" x-text="picked+' 明細'"></div>
+        <template x-for="t in monthTx().filter(t=>t.date===picked)" :key="t.id">
+          <div class="flex justify-between border-b border-white/5 py-2 text-sm">
+            <span x-text="t.title"></span>
+            <span :class="t.type==='income'?'text-[#4da3ff]':'text-[#ff8d86]'" x-text="money(t.hkd)"></span>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <template x-if="tab==='bills' && billView==='month'">
+      <div>
+        <template x-for="w in weeks()" :key="w.label">
+          <div class="flex justify-between border-b border-white/5 py-3 text-sm">
+            <span x-text="w.label"></span>
+            <span class="text-[#ff8d86]" x-text="money(w.exp)"></span>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <template x-if="tab==='bills' && billView==='summary'">
+      <div class="space-y-2 text-sm">
+        <div class="flex justify-between border-b border-white/5 py-2"><span>本月支出</span><span x-text="money(expSum)"></span></div>
+        <div class="flex justify-between border-b border-white/5 py-2"><span>本月收入</span><span x-text="money(incSum)"></span></div>
+        <div class="flex justify-between border-b border-white/5 py-2"><span>信用卡支出</span><span x-text="money(cardExp())"></span></div>
+        <div class="flex justify-between border-b border-white/5 py-2"><span>現金／其他</span><span x-text="money(expSum-cardExp())"></span></div>
+      </div>
+    </template>
+
+    <template x-if="tab==='stats' && statView==='pie'">
+      <div>
+        <svg viewBox="0 0 360 250" class="mx-auto h-56 w-full">
+          <template x-for="s in pie()" :key="s.id">
+            <g @click="drill=s.id" class="cursor-pointer">
+              <path :d="s.path" :fill="s.color"></path>
+              <polyline :points="s.line" fill="none" :stroke="s.color" stroke-width="1.4"></polyline>
+              <text :x="s.tx" :y="s.ty" :text-anchor="s.anchor" fill="#eee" font-size="11" x-text="s.label"></text>
+              <text :x="s.tx" :y="s.ty+12" :text-anchor="s.anchor" fill="#ccc" font-size="11" x-text="s.pct+' %'"></text>
+            </g>
+          </template>
+        </svg>
+        <template x-for="s in pie()" :key="s.id+'-row'">
+          <button @click="drill=s.id" class="flex w-full items-center gap-2 border-b border-white/5 py-3 text-left text-sm">
+            <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold text-black" :style="'background:'+s.color" x-text="Math.round(s.pct)+'%'"></span>
+            <span x-text="(cat(s.id)?.icon||'')+' '+(cat(s.id)?.name||s.id)"></span>
+            <span class="ml-auto" x-text="money(s.amount)"></span>
+          </button>
+        </template>
+        <p x-show="pie().length===0" class="py-8 text-center text-sm text-white/40">本月無數據</p>
+      </div>
+    </template>
+
+    <template x-if="tab==='stats' && statView==='budget'">
+      <div>
+        <div class="mb-2 text-xs text-white/40" x-text="flow==='expense'?'支出預算':'收入預算'"></div>
+        <template x-for="b in budgetRows()" :key="b.id">
+          <div class="mb-3">
+            <div class="flex justify-between text-sm">
+              <span x-text="b.name"></span>
+              <span x-text="money(b.spent)+' / '+money(b.budget)"></span>
+            </div>
+            <div class="mt-1 h-2 overflow-hidden rounded bg-white/10">
+              <div class="h-full" :class="b.pct>100?'bg-[#ff5a4f]':'bg-[#4da3ff]'" :style="'width:'+Math.min(b.pct,100)+'%'"></div>
+            </div>
+            <div class="text-[11px]" :class="b.pct>100?'text-[#ff8d86]':'text-white/40'" x-text="b.pct+'%'"></div>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <template x-if="tab==='stats' && statView==='content'">
+      <div>
+        <template x-for="c in contentRows()" :key="c.title">
+          <div class="flex justify-between border-b border-white/5 py-2 text-sm">
+            <span x-text="c.title"></span>
+            <span x-text="c.n+' · '+money(c.amount)"></span>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <template x-if="tab==='assets'">
+      <div>
+        <div class="grid grid-cols-3 py-3 text-center text-xs">
+          <div><div class="text-white/40">資產</div><div class="text-[#4da3ff]" x-text="money(positives())"></div></div>
+          <div><div class="text-white/40">負債</div><div class="text-[#ff6b63]" x-text="money(liability())"></div></div>
+          <div><div class="text-white/40">合計</div><div x-text="money(positives())"></div></div>
+        </div>
+        <template x-for="g in groups()" :key="g">
+          <div class="mt-2">
+            <div class="flex justify-between py-2 text-sm text-white/70">
+              <span x-text="g"></span>
+              <span x-show="g==='信用卡'" class="text-[10px] text-white/35">這月份 / 下月份</span>
+            </div>
+            <template x-for="a in store.accounts.filter(x=>x.group===g)" :key="a.id">
+              <button @click="a.type==='credit' && (cardId=a.id)" class="flex w-full items-center justify-between border-b border-white/5 py-3 text-left text-sm">
+                <div>
+                  <div x-text="a.name"></div>
+                  <div x-show="a.type==='credit'" class="text-[11px] text-white/40" x-text="'帳單日 '+a.statementDay+' · 還款日 '+a.dueDay"></div>
+                </div>
+                <template x-if="a.type==='credit'">
+                  <div class="text-right text-xs">
+                    <div x-text="money(cycleNet(a.id, thisKey()))"></div>
+                    <div class="text-[#ff8d86]" x-text="money(cycleNet(a.id, nextKey()))"></div>
+                  </div>
+                </template>
+                <template x-if="a.type!=='credit'">
+                  <div :class="a.balance<0?'text-[#ff8d86]':'text-[#7eb6ff]'" x-text="money(a.balance)"></div>
+                </template>
+              </button>
+            </template>
+          </div>
+        </template>
+        <p class="mt-4 text-[11px] leading-relaxed text-white/35">右欄是結算週期淨額（含分期），不是自然月。帳單日後的消費歸下期帳單，仍計發生月預算。</p>
+      </div>
+    </template>
+
+    <template x-if="tab==='more'">
+      <div class="space-y-3 text-sm">
+        <div class="rounded-xl bg-white/5 p-3">
+          <div class="font-medium">安裝到手機</div>
+          <p class="mt-1 text-xs leading-relaxed text-white/50">iPhone：用 Safari 打開本檔 → 分享 → 加入主畫面。Android：Chrome 選單 → 安裝應用程式／加到主畫面。資料只存在這部手機。</p>
+        </div>
+        <div class="rounded-xl bg-white/5 p-3">
+          <div class="font-medium">備份</div>
+          <button @click="exportJson()" class="mt-2 w-full rounded-lg bg-white/10 py-2">匯出 JSON</button>
+          <label class="mt-2 block w-full cursor-pointer rounded-lg bg-white/10 py-2 text-center">
+            匯入 JSON（相同 ID 覆蓋）
+            <input type="file" accept="application/json" class="hidden" @change="importJson($event)">
+          </label>
+          <button @click="reset()" class="mt-2 w-full rounded-lg border border-[#ff6b63]/40 py-2 text-[#ff6b63]">清除本地資料並重載示範</button>
+        </div>
+        <div class="rounded-xl bg-white/5 p-3 text-xs text-white/50">
+          重複收入：每月 <span x-text="store.recurring[0]?.day"></span> 號 · <span x-text="money(store.recurring[0]?.amount||0)"></span>。啟動時自動補登缺失月份。
+        </div>
+      </div>
+    </template>
+  </main>
+
+  <button x-show="tab==='bills'" @click="open=true" class="fixed bottom-24 right-[max(1.25rem,calc(50%-195px))] z-20 grid h-14 w-14 place-items-center rounded-full bg-[#ff5a4f] text-3xl text-white shadow-lg" aria-label="記一筆">+</button>
+
+  <nav class="fixed bottom-0 left-1/2 z-20 grid w-full max-w-[430px] -translate-x-1/2 grid-cols-4 border-t border-white/10 bg-[#121214] py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-center text-[11px]">
+    <button @click="tab='bills'" :class="tab==='bills'?'text-[#ff6b63]':'text-white/45'"><div class="text-base">▤</div><span x-text="cursor.m+'/'+String(cursor.y).slice(2)"></span></button>
+    <button @click="tab='stats'" :class="tab==='stats'?'text-[#ff6b63]':'text-white/45'"><div class="text-base">▮</div>統計</button>
+    <button @click="tab='assets'" :class="tab==='assets'?'text-[#ff6b63]':'text-white/45'"><div class="text-base">◎</div>資產</button>
+    <button @click="tab='more'" :class="tab==='more'?'text-[#ff6b63]':'text-white/45'"><div class="text-base">…</div>更多的</button>
+  </nav>
+
+  <div x-show="open" class="fixed inset-0 z-40 mx-auto flex w-full max-w-[430px] flex-col bg-[#161618]">
+    <div class="flex items-center justify-between px-4 py-3">
+      <button @click="open=false" class="text-sm text-white/70">取消</button>
+      <div class="font-semibold">記一筆</div>
+      <button @click="saveTx()" class="text-sm text-[#ff6b63]">儲存</button>
+    </div>
+    <div class="space-y-3 px-4 text-sm">
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <button @click="form.type='expense'" :class="form.type==='expense'?'bg-[#ff5a4f]':'bg-white/10'" class="rounded py-2">支出</button>
+        <button @click="form.type='income'" :class="form.type==='income'?'bg-[#4da3ff] text-black':'bg-white/10'" class="rounded py-2">收入</button>
+        <button @click="form.type='transfer'" :class="form.type==='transfer'?'bg-sky-500':'bg-white/10'" class="rounded py-2">轉帳</button>
+      </div>
+      <input x-model="form.title" class="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2" placeholder="名稱">
+      <input x-model="form.amount" inputmode="decimal" class="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2" placeholder="金額">
+      <div class="grid grid-cols-2 gap-2">
+        <select x-model="form.currency" class="rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+          <option>HKD</option><option>USD</option><option>JPY</option>
+        </select>
+        <input x-model="form.date" type="date" class="rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+      </div>
+      <select x-model="form.accountId" class="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+        <template x-for="a in store.accounts" :key="a.id"><option :value="a.id" x-text="a.name"></option></template>
+      </select>
+      <select x-show="form.type!=='transfer'" x-model="form.categoryId" class="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+        <template x-for="c in store.categories.filter(c=>form.type==='income'?!c.isExpense:c.isExpense)" :key="c.id">
+          <option :value="c.id" x-text="c.icon+' '+c.name"></option>
+        </template>
+      </select>
+      <p class="text-[11px] text-white/40" x-text="'匯率快照 '+(rates[form.currency]||1)+' · 折合 '+(Number(form.amount||0)*(rates[form.currency]||1)).toFixed(2)+' HKD'"></p>
+    </div>
+  </div>
+
+  <div x-show="cardId" class="fixed inset-0 z-40 mx-auto flex w-full max-w-[430px] flex-col bg-[#161618]">
+    <div class="flex items-center justify-between px-4 py-3">
+      <button @click="cardId=null" class="text-sm text-white/70">‹ 返回</button>
+      <div class="font-semibold">信用卡結算週期</div>
+      <span class="w-10"></span>
+    </div>
+    <div class="flex-1 space-y-4 overflow-y-auto px-4 pb-10 text-sm" x-show="card()">
+      <input x-model="card().name" class="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <label>帳單日<input x-model.number="card().statementDay" inputmode="numeric" class="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2"></label>
+        <label>還款日<input x-model.number="card().dueDay" inputmode="numeric" class="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2"></label>
+        <label>額度<input x-model.number="card().creditLimit" inputmode="decimal" class="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-2"></label>
+      </div>
+      <section class="rounded-xl border border-white/10 p-3">
+        <div class="text-xs text-white/40">未出帳 · 下月份</div>
+        <div class="text-2xl" x-text="money(cycleNet(cardId, nextKey()))"></div>
+        <div class="text-[11px] text-white/40" x-text="'其中分期 '+money(instDue(cardId, nextKey()))"></div>
+        <div class="mt-1 text-xs" x-text="'可用 '+money(available(card()))+' / '+money(card().creditLimit||0)+' · 分期未還 '+money(principalLeft(cardId))"></div>
+      </section>
+      <section class="rounded-xl border border-white/10 p-3">
+        <div class="text-xs text-white/40">已出帳 · 這月份</div>
+        <div class="text-2xl text-[#ff8d86]" x-text="money(cycleNet(cardId, thisKey()))"></div>
+        <div class="text-[11px] text-white/40" x-text="'其中分期 '+money(instDue(cardId, thisKey()))+' · 還款日次月 '+(card().dueDay||8)+' 號'"></div>
+      </section>
+      <div>
+        <div class="mb-1 text-xs text-white/50">本期流水</div>
+        <template x-for="t in store.txs.filter(t=>t.accountId===cardId && (t.billingPeriod===thisKey()||t.billingPeriod===nextKey()))" :key="t.id">
+          <div class="flex justify-between border-b border-white/5 py-2 text-xs">
+            <div><div x-text="t.date+' · '+t.title"></div><div class="text-white/35" x-text="t.budgetPeriod+' / '+t.billingPeriod"></div></div>
+            <div :class="t.type==='repay'?'text-emerald-400':'text-[#ff8d86]'" x-text="money(t.hkd)"></div>
+          </div>
+        </template>
+      </div>
+      <div class="rounded-xl bg-white/5 p-3">
+        <div class="mb-2 text-xs text-white/50">記一筆還款（不進圓餅）</div>
+        <input x-model="repayAmt" inputmode="decimal" class="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2" placeholder="金額 HKD">
+        <select x-model="repayCycle" class="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+          <option :value="thisKey()">沖已出帳</option>
+          <option :value="nextKey()">沖未出帳（釋放額度）</option>
+        </select>
+        <button @click="repay()" class="mt-2 w-full rounded-lg bg-emerald-500 py-2 font-semibold text-black">確認還款</button>
+      </div>
+      <section class="rounded-xl border border-white/10 p-3">
+        <div class="font-medium">分期還款</div>
+        <p class="mt-1 text-[11px] text-white/40">只接受 6、12、24 個月。每月入帳計入該卡帳單，不進圓餅。未還本金佔用額度。</p>
+        <template x-for="p in store.installments.filter(p=>p.accountId===cardId)" :key="p.id">
+          <div class="mt-2 rounded-lg bg-black/30 p-2 text-xs">
+            <div class="flex justify-between">
+              <div>
+                <div x-text="p.title"></div>
+                <div class="text-white/45" x-text="p.months+' 個月 · 每月約 '+money(slice(p, p.startCycle))+' · 未還 '+money(remain(p))"></div>
+              </div>
+              <button @click="store.installments=store.installments.filter(x=>x.id!==p.id); persist()" class="text-[#ff8d86]">刪除</button>
+            </div>
+          </div>
+        </template>
+        <input x-model="plan.title" class="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2" placeholder="項目，例如相機">
+        <input x-model="plan.total" inputmode="decimal" class="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2" placeholder="總本金 HKD">
+        <div class="mt-2 grid grid-cols-3 gap-2">
+          <template x-for="n in [6,12,24]" :key="n">
+            <button @click="plan.months=n" :class="plan.months===n?'bg-[#ff5a4f]':'bg-white/10'" class="rounded-lg py-2 text-xs" x-text="n+' 個月'"></button>
+          </template>
+        </div>
+        <label class="mt-2 block text-[11px] text-white/40">首次入帳帳單月
+          <input x-model="plan.start" type="month" class="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+        </label>
+        <button @click="addPlan()" class="mt-2 w-full rounded-lg bg-white py-2 font-semibold text-black">加入已申請分期</button>
+      </section>
+      <button @click="deleteCard()" class="w-full rounded-lg border border-[#ff6b63]/40 py-2 text-[#ff6b63]">刪除這張卡（連同流水與分期）</button>
+    </div>
+  </div>
+
+  <div x-show="toast" @click="toast=''" class="fixed bottom-24 left-1/2 z-50 w-[min(92%,380px)] -translate-x-1/2 rounded-xl bg-emerald-500/15 px-3 py-2 text-center text-xs text-emerald-300" x-text="toast"></div>
+</div>
+
+<script>
+const KEY = 'mm-pwa-v1';
+const RATES = { HKD: 1, USD: 7.8, JPY: 0.052 };
+const COLORS = ['#ff6b6b','#f4a261','#f6d96b','#e7c84a','#b6d94c','#7dce6a','#5ec8e6'];
+
+function seed() {
+  return {
+    accounts: [
+      { id:'wallet', name:'我的錢包', group:'現金', type:'cash', balance:-98671.84 },
+      { id:'bank', name:'銀行', group:'帳戶', type:'bank', balance:4000 },
+      { id:'hsbc', name:'滙豐信用卡', group:'信用卡', type:'credit', balance:-53133.64, statementDay:15, dueDay:8, creditLimit:30000 },
+      { id:'sc', name:'渣打信用卡', group:'信用卡', type:'credit', balance:-1804.4, statementDay:5, dueDay:28, creditLimit:20000 },
+      { id:'invest', name:'股票及虛擬貨幣', group:'投資', type:'investment', balance:33000 },
+      { id:'oct', name:'八達通', group:'其他', type:'other', balance:-10929.8 }
+    ],
+    categories: [
+      { id:'food', name:'食物', icon:'🍜', isExpense:true },
+      { id:'transit', name:'交通', icon:'🚕', isExpense:true },
+      { id:'home', name:'家居', icon:'🪑', isExpense:true },
+      { id:'sub', name:'訂閱指出', icon:'🔁', isExpense:true },
+      { id:'fun', name:'娛樂', icon:'🎮', isExpense:true },
+      { id:'house', name:'家用', icon:'🏠', isExpense:true },
+      { id:'salary', name:'薪金', icon:'💰', isExpense:false }
+    ],
+    budgets: { food:2000, transit:500, home:4000, sub:1100, fun:700, house:1000 },
+    incomeBudget: 17100,
+    recurring: [{ id:'salary-rule', title:'恆定月薪', amount:28000, accountId:'bank', day:25 }],
+    installments: [{ id:'inst-cam', accountId:'hsbc', title:'相機分期', total:12000, months:12, startCycle:'2026-08-Cycle' }],
+    txs: [
+      tx('t1','expense','早餐',17,'HKD','oct','food','2026-10-08'),
+      tx('t7','expense','租金',3600,'HKD','bank','home','2026-10-01'),
+      tx('t8','expense','我的錢包（每月）',1080,'HKD','wallet','sub','2026-10-01'),
+      tx('t9','expense','家用補給',1000,'HKD','bank','house','2026-10-04'),
+      tx('t10','expense','陀螺',568,'HKD','hsbc','fun','2026-10-05'),
+      tx('t13','expense','洗衫',70,'HKD','hsbc','home','2026-10-09'),
+      tx('t15','expense','lunch',67,'HKD','hsbc','food','2026-10-12'),
+      tx('t17','expense','帳單日後購物',1500,'HKD','hsbc','home','2026-10-16'),
+      tx('t18','expense','渣打餐',220,'HKD','sc','food','2026-10-04'),
+      tx('t16','income','兼職',3500,'HKD','bank','salary','2026-09-28')
+    ]
+  };
+}
+function round(n){ return Math.round(n*100)/100; }
+function iso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function clampDay(y,m,day){ return Math.min(Math.max(1,day), new Date(y,m,0).getDate()); }
+function billingOf(date, day){
+  if(!day) return null;
+  const d = new Date(date+'T00:00:00');
+  const cut = clampDay(d.getFullYear(), d.getMonth()+1, day);
+  let y = d.getFullYear(), m = d.getMonth()+1;
+  if(d.getDate()>cut){ m++; if(m>12){ m=1; y++; } }
+  return y+'-'+String(m).padStart(2,'0')+'-Cycle';
+}
+function statementOf(id){ return id==='hsbc'?15:id==='sc'?5:null; }
+function tx(id,type,title,amount,currency,accountId,categoryId,date){
+  const rate = RATES[currency]||1;
+  return { id, type, title, amount, currency, rate, hkd:round(amount*rate), accountId, categoryId, date, budgetPeriod:date.slice(0,7), billingPeriod:billingOf(date, statementOf(accountId)) };
+}
+function ymIndex(p){ const [y,m]=p.replace('-Cycle','').split('-').map(Number); return y*12+(m-1); }
+function addCycle(p, delta){
+  const [y,m]=p.replace('-Cycle','').split('-').map(Number);
+  const d = new Date(y, m-1+delta, 1);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-Cycle';
+}
+function slice(plan, period){
+  const i = ymIndex(period)-ymIndex(plan.startCycle);
+  if(i<0 || i>=plan.months) return 0;
+  const base = Math.floor(plan.total*100/plan.months)/100;
+  return i<plan.months-1 ? base : round(plan.total - base*(plan.months-1));
+}
+function remain(plan, from){
+  let s=0;
+  for(let i=0;i<plan.months;i++){ const p=addCycle(plan.startCycle,i); if(ymIndex(p)>=ymIndex(from)) s+=slice(plan,p); }
+  return round(s);
+}
+
+function app(){
+  const now = new Date();
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(KEY)||'null'); } catch(e){}
+  const store = stored && stored.txs ? stored : seed();
+  store.installments = store.installments || [];
+  const ym = now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  if(now.getDate()>=25 && !store.txs.some(t=>t.id==='recurring-salary-rule-'+ym)){
+    store.txs.unshift({ id:'recurring-salary-rule-'+ym, type:'income', title:'恆定月薪', amount:28000, currency:'HKD', rate:1, hkd:28000, accountId:'bank', categoryId:'salary', date:ym+'-25', budgetPeriod:ym, billingPeriod:null });
+    const bank = store.accounts.find(a=>a.id==='bank'); if(bank) bank.balance = round(bank.balance+28000);
+  }
+  return {
+    store, rates: RATES, tab:'bills', billView:'list', statView:'pie', flow:'expense',
+    cursor:{ y:2026, m:10 }, picked:'2026-10-08', open:false, cardId:null, toast:'',
+    form:{ type:'expense', title:'', amount:'', currency:'HKD', accountId:'hsbc', categoryId:'food', date:iso(now) },
+    repayAmt:'', repayCycle:'', plan:{ title:'', total:'', months:12, start: ym },
+    init(){ this.repayCycle=this.thisKey(); this.persist(); },
+    persist(){ localStorage.setItem(KEY, JSON.stringify(this.store)); },
+    money(n){ const v=round(n||0); const abs=Math.abs(v).toLocaleString('en-HK',{minimumFractionDigits:2,maximumFractionDigits:2}); return (v<0?'-':'')+'$'+abs; },
+    cat(id){ return this.store.categories.find(c=>c.id===id); },
+    acc(id){ return this.store.accounts.find(a=>a.id===id); },
+    card(){ return this.store.accounts.find(a=>a.id===this.cardId); },
+    ym(){ return this.cursor.y+'-'+String(this.cursor.m).padStart(2,'0'); },
+    monthTx(){ return this.store.txs.filter(t=>t.budgetPeriod===this.ym() && t.type!=='transfer'); },
+    get expSum(){ return this.monthTx().filter(t=>t.type==='expense').reduce((s,t)=>s+t.hkd,0); },
+    get incSum(){ return this.monthTx().filter(t=>t.type==='income').reduce((s,t)=>s+t.hkd,0); },
+    shift(d){ const dt=new Date(this.cursor.y, this.cursor.m-1+d, 1); this.cursor={y:dt.getFullYear(), m:dt.getMonth()+1}; },
+    grouped(){
+      const map={};
+      for(const t of this.monthTx()){ (map[t.date]=map[t.date]||[]).push(t); }
+      return Object.keys(map).sort((a,b)=>b.localeCompare(a)).map(date=>({ date, items:map[date], exp:map[date].filter(t=>t.type==='expense').reduce((s,t)=>s+t.hkd,0) }));
+    },
+    calendar(){
+      const first=new Date(this.cursor.y, this.cursor.m-1, 1);
+      const cells=[];
+      for(let i=0;i<first.getDay();i++) cells.push({ key:'e'+i, d:'', date:null, exp:0 });
+      const days=new Date(this.cursor.y, this.cursor.m, 0).getDate();
+      for(let d=1;d<=days;d++){
+        const date=this.cursor.y+'-'+String(this.cursor.m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+        const exp=this.monthTx().filter(t=>t.date===date && t.type==='expense').reduce((s,t)=>s+t.hkd,0);
+        cells.push({ key:date, d, date, exp });
+      }
+      return cells;
+    },
+    weeks(){
+      const out=[]; const days=new Date(this.cursor.y, this.cursor.m, 0).getDate();
+      for(let s=1;s<=days;s+=7){
+        const e=Math.min(s+6, days);
+        const label=s+'/'+this.cursor.m+'~'+e+'/'+this.cursor.m;
+        let exp=0;
+        for(let d=s;d<=e;d++){
+          const date=this.cursor.y+'-'+String(this.cursor.m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+          exp+=this.monthTx().filter(t=>t.date===date && t.type==='expense').reduce((x,t)=>x+t.hkd,0);
+        }
+        out.push({ label, exp });
+      }
+      return out;
+    },
+    cardExp(){ return this.monthTx().filter(t=>t.type==='expense' && this.acc(t.accountId)?.type==='credit').reduce((s,t)=>s+t.hkd,0); },
+    pie(){
+      const rows=this.monthTx().filter(t=>t.type===this.flow);
+      const map={};
+      for(const t of rows){ map[t.categoryId]=(map[t.categoryId]||0)+t.hkd; }
+      const totals=Object.entries(map).map(([id,amount])=>({id,amount})).sort((a,b)=>b.amount-a.amount);
+      const sum=totals.reduce((s,t)=>s+t.amount,0)||1;
+      const cx=180, cy=120, r=58; let ang=-Math.PI/2;
+      return totals.map((t,i)=>{
+        const sweep=(t.amount/sum)*Math.PI*2; const a0=ang, a1=ang+sweep; ang=a1;
+        const mid=a0+sweep/2, cos=Math.cos(mid), sin=Math.sin(mid);
+        const x0=cx+Math.cos(a0)*r, y0=cy+Math.sin(a0)*r, x1=cx+Math.cos(a1)*r, y1=cy+Math.sin(a1)*r;
+        const large=sweep>Math.PI?1:0;
+        const path=`M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
+        const x2=cx+cos*(r+22), y2=cy+sin*(r+22), right=cos>=0, x3=x2+(right?26:-26);
+        const name=(this.cat(t.id)?.name||t.id); const short=name.length>7?name.slice(0,7)+'…':name;
+        return { ...t, color:COLORS[i%COLORS.length], path, line:`${cx+cos*(r+2)},${cy+sin*(r+2)} ${x2},${y2} ${x3},${y2}`, tx:right?x3+4:x3-4, ty:y2-2, anchor:right?'start':'end', label:(this.cat(t.id)?.icon||'')+' '+short, pct:((t.amount/sum)*100).toFixed(1) };
+      });
+    },
+    budgetRows(){
+      if(this.flow==='income') return [{ id:'in', name:'收入', spent:this.incSum, budget:this.store.incomeBudget, pct:Math.round(this.incSum/(this.store.incomeBudget||1)*100) }];
+      const spent={}; this.monthTx().filter(t=>t.type==='expense').forEach(t=>spent[t.categoryId]=(spent[t.categoryId]||0)+t.hkd);
+      return Object.entries(this.store.budgets).map(([id,budget])=>({ id, name:(this.cat(id)?.icon||'')+' '+(this.cat(id)?.name||id), spent:spent[id]||0, budget, pct:Math.round(((spent[id]||0)/budget)*100) }));
+    },
+    contentRows(){
+      const map={};
+      this.monthTx().filter(t=>t.type===this.flow).forEach(t=>{ const k=t.title; map[k]=map[k]||{title:k,n:0,amount:0}; map[k].n++; map[k].amount+=t.hkd; });
+      return Object.values(map).sort((a,b)=>b.amount-a.amount);
+    },
+    positives(){ return this.store.accounts.filter(a=>a.balance>0).reduce((s,a)=>s+a.balance,0); },
+    liability(){ return Math.abs(this.store.accounts.filter(a=>a.type==='credit').reduce((s,a)=>s+Math.min(0,a.balance),0)); },
+    groups(){ return [...new Set(this.store.accounts.map(a=>a.group))]; },
+    thisKey(){ const n=new Date(); return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-Cycle'; },
+    nextKey(){ const n=new Date(); const d=new Date(n.getFullYear(), n.getMonth()+1, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-Cycle'; },
+    instDue(accountId, period){ return round(this.store.installments.filter(p=>p.accountId===accountId).reduce((s,p)=>s+slice(p,period),0)); },
+    cycleNet(accountId, period){
+      const txNet=this.store.txs.filter(t=>t.accountId===accountId && t.billingPeriod===period).reduce((s,t)=>s+(t.type==='expense'?t.hkd:t.type==='repay'?-t.hkd:0),0);
+      return round(txNet+this.instDue(accountId, period));
+    },
+    principalLeft(accountId){ return round(this.store.installments.filter(p=>p.accountId===accountId).reduce((s,p)=>s+remain(p, this.thisKey()),0)); },
+    available(a){
+      const openSpend=this.store.txs.filter(t=>t.accountId===a.id && t.billingPeriod===this.nextKey() && t.type==='expense').reduce((s,t)=>s+t.hkd,0);
+      return (a.creditLimit||0) - openSpend - this.principalLeft(a.id);
+    },
+    slice, remain,
+    addCard(){
+      const id=crypto.randomUUID();
+      this.store.accounts.push({ id, name:'新信用卡', group:'信用卡', type:'credit', balance:0, statementDay:15, dueDay:8, creditLimit:10000 });
+      this.cardId=id; this.tab='assets'; this.persist();
+    },
+    deleteCard(){
+      const id=this.cardId;
+      this.store.accounts=this.store.accounts.filter(a=>a.id!==id);
+      this.store.txs=this.store.txs.filter(t=>t.accountId!==id);
+      this.store.installments=this.store.installments.filter(p=>p.accountId!==id);
+      this.cardId=null; this.persist(); this.toast='已刪除這張卡';
+    },
+    saveTx(){
+      const amount=Number(this.form.amount); if(!amount||amount<=0) return;
+      const a=this.acc(this.form.accountId);
+      const rate=RATES[this.form.currency]||1;
+      const item={ id:crypto.randomUUID(), type:this.form.type, title:this.form.title.trim()||'未命名', amount, currency:this.form.currency, rate, hkd:round(amount*rate), accountId:this.form.accountId, categoryId:this.form.type==='transfer'?undefined:this.form.categoryId, date:this.form.date, budgetPeriod:this.form.date.slice(0,7), billingPeriod:billingOf(this.form.date, a?.type==='credit'?a.statementDay:null) };
+      this.store.txs.unshift(item);
+      if(a){ const delta=item.type==='income'?item.hkd:-item.hkd; a.balance=round(a.balance+delta); }
+      this.cursor={ y:Number(item.date.slice(0,4)), m:Number(item.date.slice(5,7)) };
+      this.picked=item.date; this.open=false; this.persist(); this.toast='已寫入這部手機';
+    },
+    repay(){
+      const n=Number(this.repayAmt); if(!n||n<=0||!this.cardId) return;
+      const date=iso(new Date());
+      this.store.txs.unshift({ id:crypto.randomUUID(), type:'repay', title:'信用卡還款', amount:n, currency:'HKD', rate:1, hkd:n, accountId:this.cardId, date, budgetPeriod:date.slice(0,7), billingPeriod:this.repayCycle||this.thisKey() });
+      const a=this.card(); if(a) a.balance=round(a.balance+n);
+      this.repayAmt=''; this.persist(); this.toast='還款已入帳，不計入支出預算';
+    },
+    addPlan(){
+      const total=round(Number(this.plan.total));
+      if(!this.plan.title.trim()||!total||total<=0) return;
+      if(![6,12,24].includes(Number(this.plan.months))) return;
+      if(!/^\d{4}-\d{2}$/.test(this.plan.start)) return;
+      this.store.installments.push({ id:crypto.randomUUID(), accountId:this.cardId, title:this.plan.title.trim(), total, months:Number(this.plan.months), startCycle:this.plan.start+'-Cycle' });
+      this.plan.title=''; this.plan.total=''; this.persist(); this.toast='已加入分期。只計該卡帳單，不進圓餅。';
+    },
+    exportJson(){
+      const blob=new Blob([JSON.stringify(this.store,null,2)],{type:'application/json'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='money-manager.json'; a.click();
+    },
+    importJson(e){
+      const file=e.target.files[0]; if(!file) return;
+      const reader=new FileReader();
+      reader.onload=()=>{
+        try{
+          const incoming=JSON.parse(String(reader.result));
+          if(!Array.isArray(incoming.txs)) throw new Error('bad');
+          const map=new Map(this.store.txs.map(t=>[t.id,t]));
+          for(const t of incoming.txs) map.set(t.id,t);
+          this.store={...this.store, ...incoming, txs:[...map.values()], installments:incoming.installments||this.store.installments};
+          this.persist(); this.toast='匯入完成：相同 ID 已覆蓋';
+        }catch(err){ this.toast='匯入失敗'; }
+      };
+      reader.readAsText(file);
+    },
+    reset(){ this.store=seed(); this.persist(); this.toast='已重載示範資料'; }
+  };
+}
+</script>
+</body>
+</html>
